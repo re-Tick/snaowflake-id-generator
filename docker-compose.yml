@@ -9,7 +9,8 @@ services:
       - "5432:5432"
     volumes:
       - db_shard_0_data:/var/lib/postgresql/data
-      - ./sql/v3/up.sql:/docker-entrypoint-initdb.d/up.sql:ro
+      - ./sql/v1/up.sql:/docker-entrypoint-initdb.d/01_servers.sql:ro
+      - ./sql/v3/up.sql:/docker-entrypoint-initdb.d/03_blog.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U myuser -d mydb"]
       interval: 5s
@@ -35,8 +36,6 @@ services:
 
   app-1:
     build: .
-    environment:
-      WORKER_ID: "1"
     ports:
       - "7071:7070"
     depends_on:
@@ -47,8 +46,6 @@ services:
 
   app-2:
     build: .
-    environment:
-      WORKER_ID: "2"
     ports:
       - "7072:7070"
     depends_on:

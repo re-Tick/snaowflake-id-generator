@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"strconv"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"demo-unique-id-generator/config"
 	"demo-unique-id-generator/db"
@@ -18,6 +20,8 @@ import (
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
+
+const serviceName = "blog-service"
 
 func main() {
 	viper.SetConfigName("server")
@@ -32,14 +36,6 @@ func main() {
 	if err := viper.Unmarshal(&cfg); err != nil {
 		panic(err)
 	}
-
-	if raw := os.Getenv("WORKER_ID"); raw != "" {
-		id, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
-			panic(fmt.Errorf("invalid WORKER_ID %q: %w", raw, err))
-		}
-		cfg.Server.WorkerID = id
-	}
 	if cfg.Server.Port == 0 {
 		cfg.Server.Port = 7070
 	}
@@ -53,6 +49,13 @@ func main() {
 	}
 	defer shards.Close()
 
+	primaryPool := shards.ShardFor(0)
+	serverID, workerID, err := db.RegisterServer(context.Background(), primaryPool, serviceName)
+	if err != nil {
+		logger.Logger.Fatal("failed to register server id", zap.Error(err))
+	}
+	cfg.Server.WorkerID = workerID
+
 	authorHandler := handler.NewAuthorHandler(shards)
 	blogHandler := handler.NewBlogHandler(shards)
 
@@ -65,6 +68,7 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status":    "ok",
+			"server_id": serverID,
 			"worker_id": cfg.Server.WorkerID,
 		})
 	})
@@ -90,12 +94,31 @@ func main() {
 		Handler: r,
 	}
 
-	logger.Logger.Info("starting HTTP server",
-		zap.String("addr", srv.Addr),
-		zap.Int64("worker_id", cfg.Server.WorkerID),
-		zap.Int("shards", len(cfg.Databases)),
-	)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		logger.Logger.Fatal("server failed", zap.Error(err))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		logger.Logger.Info("starting HTTP server",
+			zap.String("addr", srv.Addr),
+			zap.Int64("server_id", serverID),
+			zap.Int64("worker_id", cfg.Server.WorkerID),
+			zap.Int("shards", len(cfg.Databases)),
+		)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Logger.Fatal("server failed", zap.Error(err))
+		}
+	}()
+
+	<-ctx.Done()
+	logger.Logger.Info("shutting down server", zap.Int64("server_id", serverID))
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Logger.Error("http shutdown error", zap.Error(err))
+	}
+	if err := db.ReleaseServer(shutdownCtx, primaryPool, serverID); err != nil {
+		logger.Logger.Error("failed to release server id", zap.Error(err))
 	}
 }
