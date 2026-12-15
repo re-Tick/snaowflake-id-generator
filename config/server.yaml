@@ -1,0 +1,18 @@
+server:
+  port: 7070
+  worker_id: 1
+
+databases:
+  - host: db-shard-0
+    port: 5432
+    username: myuser
+    password: mypassword
+    name: mydb
+  - host: db-shard-1
+    port: 5432
+    username: myuser
+    password: mypassword
+    name: mydb
+
+log:
+  level: debug

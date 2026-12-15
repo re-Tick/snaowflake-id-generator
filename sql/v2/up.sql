@@ -1,0 +1,1 @@
+ALTER TABLE servers ADD status TEXT NOT NULL DEFAULT 'inactive';
