@@ -43,6 +43,14 @@ func main() {
 	logger.InitLogger(cfg.Log.Level)
 	defer logger.Sync()
 
+	config.Conf = &cfg
+
+	if cfg.Server.DatacenterID < 0 || cfg.Server.DatacenterID > 31 {
+		logger.Logger.Fatal("datacenter_id must be in 5-bit range 0..31",
+			zap.Int64("datacenter_id", cfg.Server.DatacenterID),
+		)
+	}
+
 	shards, err := db.NewShardRouter(context.Background(), cfg.Databases)
 	if err != nil {
 		logger.Logger.Fatal("failed to connect to database shards", zap.Error(err))
@@ -67,9 +75,10 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":    "ok",
-			"server_id": serverID,
-			"worker_id": cfg.Server.WorkerID,
+			"status":        "ok",
+			"server_id":     serverID,
+			"worker_id":     cfg.Server.WorkerID,
+			"datacenter_id": cfg.Server.DatacenterID,
 		})
 	})
 
@@ -102,6 +111,7 @@ func main() {
 			zap.String("addr", srv.Addr),
 			zap.Int64("server_id", serverID),
 			zap.Int64("worker_id", cfg.Server.WorkerID),
+			zap.Int64("datacenter_id", cfg.Server.DatacenterID),
 			zap.Int("shards", len(cfg.Databases)),
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

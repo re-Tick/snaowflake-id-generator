@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"demo-unique-id-generator/config"
 	"demo-unique-id-generator/db"
+	"demo-unique-id-generator/utils"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -52,13 +54,15 @@ func (h *AuthorHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	id := utils.GenerateUniqueID(config.Conf.Server.WorkerID, config.Conf.Server.DatacenterID)
+
 	pool := h.shards.ShardFor(hashKey(in.Email))
 	var a Author
 	err := pool.QueryRow(r.Context(), `
-		INSERT INTO authors (name, email, bio)
-		VALUES ($1, $2, $3)
+		INSERT INTO authors (id, name, email, bio)
+		VALUES ($1, $2, $3, $4)
 		RETURNING id, name, email, bio, created_at, updated_at
-	`, in.Name, in.Email, in.Bio).Scan(
+	`, id, in.Name, in.Email, in.Bio).Scan(
 		&a.ID, &a.Name, &a.Email, &a.Bio, &a.CreatedAt, &a.UpdatedAt,
 	)
 	if err != nil {

@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"demo-unique-id-generator/config"
 	"demo-unique-id-generator/db"
+	"demo-unique-id-generator/utils"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -84,10 +86,10 @@ func (h *BlogHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var b Blog
 	err = pool.QueryRow(r.Context(), `
-		INSERT INTO blogs (author_id, title, content, published)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO blogs (id, author_id, title, content, published)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, author_id, title, content, published, created_at, updated_at
-	`, in.AuthorID, in.Title, in.Content, in.Published).Scan(
+	`, utils.GenerateUniqueID(config.Conf.Server.WorkerID, config.Conf.Server.DatacenterID), in.AuthorID, in.Title, in.Content, in.Published).Scan(
 		&b.ID, &b.AuthorID, &b.Title, &b.Content, &b.Published, &b.CreatedAt, &b.UpdatedAt,
 	)
 	if err != nil {

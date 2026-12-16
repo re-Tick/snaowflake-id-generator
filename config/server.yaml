@@ -1,6 +1,7 @@
 server:
   port: 7070
   worker_id: 1
+  datacenter_id: 9
 
 databases:
   - host: db-shard-0
